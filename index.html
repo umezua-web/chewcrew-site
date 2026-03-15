@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CHEWCREW | 濃密泡のドライシャンプー</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Lexend', sans-serif; color: #1a1a1a; }
+        .bg-crew-black { background-color: #1a1a1a; }
+        .bg-crew-lime { background-color: #d4f542; }
+        .text-crew-lime { color: #d4f542; }
+        .bg-crew-gray { background-color: #f5f5f0; }
+        @keyframes marquee { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+        .animate-marquee { animation: marquee 30s linear infinite; }
+        .marquee-container { overflow: hidden; white-space: nowrap; }
+        #cart-sidebar { position: fixed; top: 0; right: -420px; width: 420px; height: 100vh; background: white; z-index: 9999; box-shadow: -4px 0 30px rgba(0,0,0,0.15); transition: right 0.35s ease; display: flex; flex-direction: column; }
+        #cart-sidebar.open { right: 0; }
+        #cart-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 9998; }
+        #cart-overlay.open { display: block; }
+    </style>
+</head>
+<body class="bg-white">
+<script>
+const SHOPIFY_STORE='wry4kh-nx.myshopify.com';
+const STOREFRONT_TOKEN='2a3b0689f5597936a8f43b22dbda39aa';
+const API_URL='https://'+SHOPIFY_STORE+'/api/2024-01/graphql.json';
+async function shopifyFetch(query,variables={}){const res=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Shopify-Storefront-Access-Token':STOREFRONT_TOKEN},body:JSON.stringify({query,variables})});return (await res.json()).data;}
+let cartId=localStorage.getItem('chewcrew_cart_id')||null;
+async function getOrCreateCart(){if(cartId)return cartId;const data=await shopifyFetch('mutation{cartCreate{cart{id}}}');cartId=data.cartCreate.cart.id;localStorage.setItem('chewcrew_cart_id',cartId);return cartId;}
+async function addToCart(variantId){const id=await getOrCreateCart();const data=await shopifyFetch('mutation cartLinesAdd($cartId:ID!,$lines:[CartLineInput!]!){cartLinesAdd(cartId:$cartId,lines:$lines){cart{id lines(first:10){edges{node{id quantity merchandise{...on ProductVariant{id title price{amount currencyCode}product{title images(first:1){edges{node{url}}}}}}}}cost{totalAmount{amount currencyCode}}checkoutUrl}}}',{cartId:id,lines:[{merchandiseId:variantId,quantity:1}]});renderCart(data.cartLinesAdd.cart);openCart();}
+async function loadCart(){if(!cartId)return;const data=await shopifyFetch('query Q($cartId:ID!){cart(id:$cartId){lines(first:10){edges{node{id quantity merchandise{...on ProductVariant{id title price{amount currencyCode}product{title images(first:1){edges{node{url}}}}}}}}cost{totalAmount{amount currencyCode}}checkoutUrl}}',{cartId});if(data.cart)renderCart(data.cart);}
+function renderCart(cart){const lines=cart.lines.edges;const total=cart.cost.totalAmount;const n=lines.reduce((s,e)=>s+e.node.quantity,0);const cc=document.getElementById('cart-count');cc.textContent=n;cc.style.display=n>0?'flex':'none';const ci=document.getElementById('cart-items');ci.innerHTML=lines.length===0?'<p class="text-center text-gray-400 py-12">カートは空です</p>':lines.map(({node:nd})=>{const v=nd.merchandise;const img=v.product.images.edges[0]?.node.url||'';return '<div class="flex gap-4 py-4 border-b"><img src="'+img+'" class="w-20 h-20 object-cover rounded-lg"><div class="flex-1"><p class="font-bold text-sm">'+v.product.title+'</p><p class="font-bold">¥'+parseFloat(v.price.amount).toLocaleString('ja-JP')+'</p><p class="text-xs text-gray-400">数量:'+nd.quantity+'</p></div></div>';}).join('');document.getElementById('cart-total').textContent='¥'+parseFloat(total.amount).toLocaleString('ja-JP');document.getElementById('checkout-btn').onclick=()=>{window.location.href=cart.checkoutUrl;};}
+function openCart(){document.getElementById('cart-sidebar').classList.add('open');document.getElementById('cart-overlay').classList.add('open');}
+function closeCart(){document.getElementById('cart-sidebar').classList.remove('open');document.getElementById('cart-overlay').classList.remove('open');}
+async function loadProducts(){const data=await shopifyFetch('{products(first:10){edges{node{id title description images(first:1){edges{node{url}}}variants(first:1){edges{node{id title price{amount currencyCode}availableForSale}}}}}}}');return data.products.edges.map(e=>e.node);}
+window.addEventListener('DOMContentLoaded',async()=>{loadCart();const products=await loadProducts();if(products.length>0){renderProductCards(products);const v=products[0].variants.edges[0]?.node;if(v){const p='¥'+parseFloat(v.price.amount).toLocaleString('ja-JP');document.querySelectorAll('.hero-price').forEach(el=>el.textContent=p);document.querySelectorAll('.hero-add-btn').forEach(btn=>{btn.onclick=()=>addToCart(v.id);});}}});
+function renderProductCards(products){const grid=document.getElementById('product-grid');if(!grid)return;grid.innerHTML=products.map(p=>{const v=p.variants.edges[0]?.node;const img=p.images.edges[0]?.node.url||'';const price=v?'¥'+parseFloat(v.price.amount).toLocaleString('ja-JP'):'---';const ok=v?.availableForSale??false;const vid=v?.id||'';return '<div class="bg-white rounded-2xl p-6 flex flex-col items-center border border-gray-100 shadow-sm hover:shadow-md transition-shadow"><span class="self-start bg-crew-lime text-black text-xs font-bold px-2 py-1 rounded mb-4">人気No.1</span><img src="'+img+'" alt="'+p.title+'" class="h-56 w-full object-contain mb-6 bg-gray-50 rounded-xl"><h3 class="text-lg font-bold mb-2 text-center">'+p.title+'</h3><div class="flex text-yellow-400 text-xs mb-3">★★★★★<span class="text-gray-400 ml-2 text-xs">レビュー多数</span></div><p class="text-xs text-center text-gray-500 mb-6">'+(p.description||'シャワー不要で手軽にケアできる濃密泡ドライシャンプー')+'</p><button onclick="addToCart(''+vid+'')" '+(ok?'':'disabled')+' class="w-full bg-crew-black text-white py-3 rounded-full font-bold text-sm uppercase mb-3 hover:opacity-80 '+(ok?'':'opacity-40 cursor-not-allowed')+'">'+(ok?'カートに追加':'在庫切れ')+'</button><p class="text-base font-bold">'+price+'</p></div>';}).join('');}
+</script>
+<div id="cart-overlay" onclick="closeCart()"></div>
+<div id="cart-sidebar">
+  <div class="flex items-center justify-between p-6 border-b"><h2 class="text-xl font-bold">カート</h2><button onclick="closeCart()" class="text-gray-400 text-2xl">&times;</button></div>
+  <div id="cart-items" class="flex-1 overflow-y-auto px-6 py-4"><p class="text-center text-gray-400 py-12">カートは空です</p></div>
+  <div class="p-6 border-t"><div class="flex justify-between items-center mb-4"><span class="font-bold text-lg">合計</span><span id="cart-total" class="font-bold text-xl">¥0</span></div><button id="checkout-btn" class="w-full bg-crew-black text-white py-4 rounded-full font-bold text-sm uppercase hover:opacity-80">購入手続きへ →</button><p class="text-xs text-center text-gray-400 mt-3">送料は次のステップで確認できます</p></div>
+</div>
+<div class="text-center py-2 text-xs font-bold tracking-widest uppercase bg-crew-black text-crew-lime">送料無料 — 5,000円以上のご注文で</div>
+<header class="sticky top-0 z-50 border-b border-gray-100 bg-white">
+  <div class="max-w-7xl mx-auto px-4 flex justify-between items-center h-16">
+    <div class="flex items-center space-x-8"><a href="#" class="text-2xl font-bold text-black">CHEWCREW</a><nav class="hidden md:flex space-x-6 text-sm font-medium"><a href="#" class="hover:opacity-60">ブランドについて</a><a href="#" class="hover:opacity-60">商品</a><a href="#" class="hover:opacity-60">使い方</a><a href="#" class="hover:opacity-60">レビュー</a></nav></div>
+    <div class="flex items-center space-x-4"><button onclick="openCart()" class="p-2 relative"><i class="fas fa-shopping-bag text-lg"></i><span id="cart-count" class="absolute -top-1 -right-1 bg-crew-lime text-black text-xs font-bold w-5 h-5 rounded-full items-center justify-center hidden">0</span></button><a href="#product-section" class="bg-crew-black text-crew-lime px-4 py-2 rounded-full text-xs font-bold uppercase hover:opacity-80">今すぐ購入</a></div>
+  </div>
+</header>
+<div class="bg-crew-lime py-3 text-center"><p class="text-xs font-bold uppercase tracking-widest opacity-60">期間限定</p><p class="text-lg font-bold text-black">初回購入 10%OFF — コード: FIRST10</p></div>
+<section class="relative min-h-[600px] flex items-center justify-center text-center text-white bg-gray-900">
+  <div class="absolute inset-0 bg-gradient-to-br from-gray-900 via-gray-800 to-black"></div>
+  <div class="relative z-10 max-w-2xl px-4 py-20">
+    <p class="text-crew-lime text-xs font-bold uppercase tracking-widest mb-4">シャワーなしで、清潔を保つ</p>
+    <h1 class="text-5xl md:text-6xl font-bold mb-6 leading-tight">毎日のヘアケアを<br>もっと手軽に</h1>
+    <p class="text-lg mb-8 font-light opacity-90 max-w-lg mx-auto">水を使わない濃密泡ドライシャンプーで、忙しい朝もサロン仕上がり。350mlたっぷりサイズ。</p>
+    <div class="flex flex-col sm:flex-row justify-center gap-4">
+      <button class="hero-add-btn bg-crew-lime text-black px-10 py-4 rounded-full font-bold uppercase tracking-wider hover:opacity-90 text-sm">カートに追加 — <span class="hero-price">読込中</span></button>
+      <a href="#how-to" class="border-2 border-white text-white px-10 py-4 rounded-full font-bold uppercase tracking-wider hover:bg-white/10 text-sm">使い方を見る</a>
+    </div>
+  </div>
+</section>
+<section id="product-section" class="py-20 bg-white">
+  <div class="max-w-7xl mx-auto px-4 text-center">
+    <h2 class="text-4xl md:text-5xl font-bold mb-4">商品ラインナップ</h2>
+    <p class="text-lg mb-12 text-gray-500">あなたの髪質に合ったドライシャンプーを選ぼう</p>
+    <div id="product-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8"><div class="col-span-3 text-center py-12 text-gray-400">商品を読み込み中...</div></div>
+  </div>
+</section>
+<div class="bg-crew-black py-5 marquee-container border-y border-gray-800">
+  <div class="flex whitespace-nowrap animate-marquee">
+    <div class="flex items-center space-x-12 px-6"><span class="text-base font-bold text-crew-lime uppercase">水を使わない <span class="ml-8 text-gray-500">+</span></span><span class="text-base font-bold text-crew-lime uppercase">濃密泡処方 <span class="ml-8 text-gray-500">+</span></span><span class="text-base font-bold text-crew-lime uppercase">サロン品質 <span class="ml-8 text-gray-500">+</span></span><span class="text-base font-bold text-crew-lime uppercase">天然由来成分 <span class="ml-8 text-gray-500">+</span></span><span class="text-base font-bold text-crew-lime uppercase">全髪質対応 <span class="ml-8 text-gray-500">+</span></span></div>
+    <div class="flex items-center space-x-12 px-6"><span class="text-base font-bold text-crew-lime uppercase">水を使わない <span class="ml-8 text-gray-500">+</span></span><span class="text-base font-bold text-crew-lime uppercase">濃密泡処方 <span class="ml-8 text-gray-500">+</span></span><span class="text-base font-bold text-crew-lime uppercase">サロン品質 <span class="ml-8 text-gray-500">+</span></span><span class="text-base font-bold text-crew-lime uppercase">天然由来成分 <span class="ml-8 text-gray-500">+</span></span><span class="text-base font-bold text-crew-lime uppercase">全髪質対応 <span class="ml-8 text-gray-500">+</span></span></div>
+  </div>
+</div>
+<section class="py-20 bg-crew-gray">
+  <div class="max-w-7xl mx-auto px-4 text-center">
+    <h2 class="text-4xl md:text-5xl font-bold mb-4">なぜCHEWCREWが選ばれるのか</h2>
+    <p class="text-lg mb-16 text-gray-500">忙しい毎日でも、清潔でスタイリッシュな髪をキープ。</p>
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-8">
+      <div class="flex flex-col items-center"><div class="w-24 h-24 rounded-full border-2 border-black flex items-center justify-center p-4 text-center text-xs font-bold uppercase bg-white">水不要</div></div>
+      <div class="flex flex-col items-center"><div class="w-24 h-24 rounded-full border-2 border-black flex items-center justify-center p-4 text-center text-xs font-bold uppercase bg-white">濃密泡処方</div></div>
+      <div class="flex flex-col items-center"><div class="w-24 h-24 rounded-full border-2 border-black flex items-center justify-center p-4 text-center text-xs font-bold uppercase bg-white">天然由来成分</div></div>
+      <div class="flex flex-col items-center"><div class="w-24 h-24 rounded-full border-2 border-black flex items-center justify-center p-4 text-center text-xs font-bold uppercase bg-white">全髪質対応</div></div>
+      <div class="flex flex-col items-center"><div class="w-24 h-24 rounded-full border-2 border-black flex items-center justify-center p-4 text-center text-xs font-bold uppercase bg-white">シリコンフリー</div></div>
+      <div class="flex flex-col items-center"><div class="w-24 h-24 rounded-full border-2 border-black flex items-center justify-center p-4 text-center text-xs font-bold uppercase bg-white">350ml大容量</div></div>
+    </div>
+  </div>
+</section>
+<section id="how-to" class="bg-crew-black py-24 text-white">
+  <div class="max-w-7xl mx-auto px-4 flex flex-col md:flex-row items-center gap-12">
+    <div class="md:w-1/2">
+      <p class="text-crew-lime text-xs font-bold uppercase tracking-widest mb-4">How to use</p>
+      <h2 class="text-5xl font-bold mb-6 leading-tight">たった3ステップで<br>サラサラ髪に</h2>
+      <div class="space-y-6 mb-8">
+        <div class="flex items-start gap-4"><span class="bg-crew-lime text-black font-bold text-lg w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0">1</span><div><p class="font-bold mb-1">根元に吹きかける</p><p class="text-sm opacity-70">頭皮から10〜15cm離してスプレー</p></div></div>
+        <div class="flex items-start gap-4"><span class="bg-crew-lime text-black font-bold text-lg w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0">2</span><div><p class="font-bold mb-1">30秒待つ</p><p class="text-sm opacity-70">泡が皮脂・汚れをしっかり吸着</p></div></div>
+        <div class="flex items-start gap-4"><span class="bg-crew-lime text-black font-bold text-lg w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0">3</span><div><p class="font-bold mb-1">軽くなじませて完成</p><p class="text-sm opacity-70">指でマッサージしてサラサラに整える</p></div></div>
+      </div>
+      <button class="hero-add-btn bg-crew-lime text-black px-12 py-4 rounded-full font-bold uppercase tracking-wider hover:opacity-90">今すぐ試す — <span class="hero-price"></span></button>
+    </div>
+    <div class="md:w-1/2 flex justify-center"><div class="w-80 h-80 bg-gray-800 rounded-2xl flex items-center justify-center text-gray-500 text-center p-8">商品画像をここに配置</div></div>
+  </div>
+</section>
+<section class="py-24 bg-white">
+  <div class="max-w-7xl mx-auto px-4 text-center">
+    <h2 class="text-4xl md:text-5xl font-bold mb-12">使ったひとの声</h2>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+      <div class="border border-gray-100 rounded-2xl p-8 text-left shadow-sm"><div class="text-yellow-400 text-sm mb-4">★★★★★</div><h4 class="font-bold mb-3">朝の時短に最高！</h4><p class="text-sm text-gray-500 mb-6">寝癖があってもこれ一本でサラサラになります。泡がしっかり汚れを落としてくれて、仕上がりもベタつかない。</p><p class="text-xs font-bold text-gray-400">✓ Yuki M.</p></div>
+      <div class="border border-gray-100 rounded-2xl p-8 text-left shadow-sm"><div class="text-yellow-400 text-sm mb-4">★★★★★</div><h4 class="font-bold mb-3">運動後に重宝してます</h4><p class="text-sm text-gray-500 mb-6">ジムの後にシャワーを浴びる時間がないとき、これがあると本当に助かります。香りも爽やかです。</p><p class="text-xs font-bold text-gray-400">✓ Kana T.</p></div>
+      <div class="border border-gray-100 rounded-2xl p-8 text-left shadow-sm"><div class="text-yellow-400 text-sm mb-4">★★★★★</div><h4 class="font-bold mb-3">ベタつかない！</h4><p class="text-sm text-gray-500 mb-6">他のドライシャンプーはパウダーが残ったりしていたけど、これは全くない。泡タイプならではの使い心地。</p><p class="text-xs font-bold text-gray-400">✓ Haruka S.</p></div>
+    </div>
+  </div>
+</section>
+<section class="bg-crew-lime py-20">
+  <div class="max-w-3xl mx-auto px-4 text-center">
+    <h2 class="text-4xl md:text-5xl font-bold text-black mb-6">今日から始めよう</h2>
+    <p class="text-lg text-black/70 mb-8">送料無料 | 30日間返金保証 | 今すぐ届く</p>
+    <button class="hero-add-btn bg-black text-crew-lime px-14 py-5 rounded-full font-bold uppercase tracking-wider hover:opacity-80 text-base">カートに追加 — <span class="hero-price"></span></button>
+  </div>
+</section>
+<footer class="bg-crew-black text-white pt-20 pb-10">
+  <div class="max-w-7xl mx-auto px-4 grid grid-cols-1 md:grid-cols-4 gap-12 border-b border-gray-800 pb-16">
+    <div class="md:col-span-2"><h4 class="text-2xl font-bold mb-4">CHEWCREW</h4><p class="mb-8 text-gray-400 text-sm">水を使わない濃密泡ドライシャンプー。</p><div class="flex"><input type="email" placeholder="メールアドレス" class="flex-grow bg-gray-800 border border-gray-600 rounded-l-full px-4 py-3 text-sm focus:outline-none"><button class="bg-crew-lime text-black px-6 py-3 rounded-r-full font-bold text-xs">登録</button></div></div>
+    <div><h5 class="font-bold mb-6 text-sm uppercase">ショップ</h5><ul class="space-y-3 text-sm text-gray-400"><li><a href="#product-section" class="hover:text-white">全商品</a></li><li><a href="#" class="hover:text-white">ベストセラー</a></li></ul></div>
+    <div><h5 class="font-bold mb-6 text-sm uppercase">サポート</h5><ul class="space-y-3 text-sm text-gray-400"><li><a href="#" class="hover:text-white">よくある質問</a></li><li><a href="#" class="hover:text-white">返金ポリシー</a></li><li><a href="#" class="hover:text-white">お問い合わせ</a></li></ul></div>
+  </div>
+  <div class="max-w-7xl mx-auto px-4 pt-10 flex flex-col md:flex-row justify-between items-center gap-4">
+    <p class="text-xs text-gray-500">© 2025 CHEWCREW. All rights reserved.</p>
+    <div class="flex space-x-4"><a href="#" class="text-gray-400 hover:text-crew-lime"><i class="fab fa-instagram text-lg"></i></a><a href="#" class="text-gray-400 hover:text-crew-lime"><i class="fab fa-tiktok text-lg"></i></a><a href="#" class="text-gray-400 hover:text-crew-lime"><i class="fab fa-youtube text-lg"></i></a></div>
+  </div>
+  <div class="mt-16 overflow-hidden select-none pointer-events-none"><h1 class="text-[20vw] font-bold leading-none opacity-10 whitespace-nowrap tracking-tighter">CHEWCREW</h1></div>
+</footer>
+</body>
+</html>
